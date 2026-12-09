@@ -165,6 +165,18 @@ RUN /usr/local/bin/pip install --upgrade --no-cache-dir \
     && /venv/bin/python -m pip uninstall -y pip \
     && /usr/local/bin/python -m pip uninstall -y pip
 
+# The manifest's env.defaults, set in the image as well: the platform does not deliver them to the pod.
+# Keep these equal to env.defaults in insygna.yaml.
+ENV HOLMES_CONFIGPATH_DIR="/app/holmes/insygna" \
+    HOLMES_PORT="5050" \
+    REPOS="bodpad/acme-landing,bodpad/acme-orders-api" \
+    INCIDENT_LABEL="incident" \
+    POLL_SECONDS="60" \
+    RUN_TIMEOUT_SECONDS="900" \
+    PORT="8080" \
+    LITELLM_LOCAL_MODEL_COST_MAP="True" \
+    ENABLE_TELEMETRY="false"
+
 COPY ./experimental/ag-ui/server-agui.py /app/experimental/ag-ui/server-agui.py
 COPY ./holmes /app/holmes
 COPY ./server.py /app/server.py
