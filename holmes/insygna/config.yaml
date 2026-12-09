@@ -1,0 +1,94 @@
+# HolmesGPT server configuration for the Insygna platform.
+#
+# The server reads it from $HOLMES_CONFIGPATH_DIR/config.yaml (insygna.yaml sets
+# HOLMES_CONFIGPATH_DIR=/app/holmes/insygna). It is also insygna.yaml's runtime.config_file,
+# so a Program Manager can edit it at activation; the edited copy is mounted over this file.
+#
+# The model is not set here: it comes from $MODEL (insygna.yaml env.defaults).
+#
+# In this deployment Holmes has no access to any Kubernetes cluster, so every toolset that
+# reaches a cluster or the open internet is switched off. It investigates incidents filed as
+# GitHub issues, through the small read-only "github" toolset below, which calls the GitHub
+# REST API with $GITHUB_TOKEN (a secret entered at activation).
+
+toolsets:
+  bash:
+    enabled: false
+  kubernetes/core:
+    enabled: false
+  kubernetes/logs:
+    enabled: false
+  kubernetes/live-metrics:
+    enabled: false
+  internet:
+    enabled: false
+  connectivity_check:
+    enabled: false
+
+  github:
+    description: "Read GitHub repositories: issues, comments, commits, files, code search and Actions runs"
+    prerequisites:
+      - env: [GITHUB_TOKEN]
+    tools:
+      - name: github_list_issues
+        description: "List the most recent issues (open and closed) of a GitHub repository, newest first"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/issues?state=all&per_page=30" \
+            | jq '[.[] | {number, title, state, labels: [.labels[].name], user: .user.login, created_at, updated_at, comments, is_pull_request: (.pull_request != null)}]'
+
+      - name: github_get_issue
+        description: "Get one GitHub issue (title, body, labels, state) by its number"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/issues/"{{ issue_number }} \
+            | jq '{number, title, state, labels: [.labels[].name], user: .user.login, created_at, updated_at, body}'
+
+      - name: github_get_issue_comments
+        description: "Get the comments on one GitHub issue, oldest first"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/issues/"{{ issue_number }}"/comments?per_page=100" \
+            | jq '[.[] | {user: .user.login, created_at, body}]'
+
+      - name: github_list_commits
+        description: "List the 20 most recent commits on the default branch of a GitHub repository"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/commits?per_page=20" \
+            | jq '[.[] | {sha, author: .commit.author.name, date: .commit.author.date, message: .commit.message}]'
+
+      - name: github_get_commit
+        description: "Get one commit of a GitHub repository with its changed files and patches"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/commits/"{{ sha }} \
+            | jq '{sha, message: .commit.message, author: .commit.author.name, date: .commit.author.date, files: [.files[] | {filename, status, additions, deletions, patch}]}'
+
+      - name: github_get_file
+        description: "Get the content of one file on the default branch of a GitHub repository, by its path from the repository root"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/contents/"{{ path }}
+
+      - name: github_list_directory
+        description: "List the files and folders at one path of a GitHub repository (use an empty path for the root)"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/contents/"{{ path }} \
+            | jq '[.[] | {name, path, type, size}]'
+
+      - name: github_search_code
+        description: "Search the code of one GitHub repository for a word or phrase"
+        command: |
+          curl -sS -G -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/search/code" \
+            --data-urlencode "q=repo:"{{ owner }}/{{ repo }}" "{{ query }} \
+            | jq '[.items[] | {path, url: .html_url}]'
+
+      - name: github_list_workflow_runs
+        description: "List the 15 most recent GitHub Actions workflow runs of a repository with their outcome"
+        command: |
+          curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/"{{ owner }}/{{ repo }}"/actions/runs?per_page=15" \
+            | jq '[.workflow_runs[] | {id, name, head_branch, head_sha, status, conclusion, created_at, url: .html_url}]'

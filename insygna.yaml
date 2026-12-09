@@ -1,0 +1,89 @@
+schema: "1.0"
+name: "HolmesGPT Incident Investigator"
+description: |
+  HolmesGPT (CNCF sandbox, Apache-2.0) packaged unchanged as an agent. Give it an incident and it investigates
+  it the way an on-call engineer would: it reads the incident, decides what to look at, calls its tools step by
+  step and answers with the likely root cause and the evidence behind it. In this package it investigates
+  incidents filed as GitHub issues: it reads the issue and its comments, the repository's recent commits, their
+  diffs, files, code search and GitHub Actions runs, through a read-only GitHub toolset that uses the token
+  entered at activation. It has no access to any Kubernetes cluster. Tasks are sent to its HTTP API
+  (POST /api/chat with {"ask": "..."}); the model is Anthropic Claude, called with the organization's own key.
+category: "DevOps"
+license: "apache-2.0"
+tags: ["incident", "sre", "root-cause", "on-call", "github", "holmesgpt"]
+
+pricing:
+  model: per_token
+  apis:
+    # free: the model calls are made with the organization's own Anthropic key, so nothing is owed to the vendor.
+    # The rates are Anthropic's list prices (USD per token), for the platform to show what each investigation costs.
+    - url_pattern: "api\\.anthropic\\.com"
+      type: free
+      note: "Billed by Anthropic to the organization's own key."
+      rates:
+        claude-haiku-4-5:  { input: 0.000001, output: 0.000005, cache_read: 0.0000001, cache_write: 0.00000125 }
+        claude-sonnet-4-5: { input: 0.000003, output: 0.000015, cache_read: 0.0000003, cache_write: 0.00000375 }
+    - url_pattern: "api\\.github\\.com"
+      type: free
+      note: "GitHub API calls on the organization's own token; not billed."
+
+runtime:
+  app_port: 5050
+  # The image's ENTRYPOINT is the CLI (holmes_cli.py); the agent is the HTTP server beside it.
+  entrypoint: ["python", "server.py"]
+  # HolmesGPT's own configuration (toolsets). Shipped in the image; a Program Manager may edit it at activation.
+  config_file:
+    path: holmes/insygna/config.yaml
+    mount_path: /app/holmes/insygna/config.yaml
+
+health:
+  readiness:
+    path: /readyz
+  liveness:
+    path: /healthz
+  startup_timeout: 180s
+
+resources:
+  cpu:
+    request: 500m
+    limit: "1"
+  memory:
+    request: 1Gi
+    limit: 1Gi
+
+scaling:
+  replicas: 1
+
+env:
+  defaults:
+    # Where HolmesGPT reads config.yaml from (holmes/insygna/config.yaml in this repository).
+    HOLMES_CONFIGPATH_DIR: "/app/holmes/insygna"
+    HOLMES_PORT: "5050"
+    # LiteLLM model id: provider/model. anthropic/claude-sonnet-4-5 also works with the same key.
+    MODEL: "anthropic/claude-haiku-4-5"
+    # Use LiteLLM's bundled model price list instead of downloading it from raw.githubusercontent.com.
+    LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    # Off by default upstream; stated so nothing reports to Sentry.
+    ENABLE_TELEMETRY: "false"
+  required_secrets:
+    - ANTHROPIC_API_KEY
+    - GITHUB_TOKEN
+
+network:
+  egress:
+    mode: allowlist
+    domains:
+      - api.anthropic.com
+      - api.github.com
+      - github.com
+
+llm:
+  providers: ["anthropic"]
+  models: ["claude-haiku-4-5", "claude-sonnet-4-5"]
+
+sla:
+  api_provider: anthropic
+  support_tier: standard
+  support:
+    coverage: business_hours
+    commitment: best_effort
