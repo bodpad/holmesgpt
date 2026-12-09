@@ -6,8 +6,10 @@ description: |
   step and answers with the likely root cause and the evidence behind it. In this package it investigates
   incidents filed as GitHub issues: it reads the issue and its comments, the repository's recent commits, their
   diffs, files, code search and GitHub Actions runs, through a read-only GitHub toolset that uses the token
-  entered at activation. It has no access to any Kubernetes cluster. Tasks are sent to its HTTP API
-  (POST /api/chat with {"ask": "..."}); the model is Anthropic Claude, called with the organization's own key.
+  entered at activation. It has no access to any Kubernetes cluster. It works on its own: every minute it looks
+  for open issues labelled "incident" in the configured repositories, investigates each new one and posts its
+  findings as a comment on the issue ("## HolmesGPT investigation"). The model is Anthropic Claude, called with
+  the organization's own key. Its page lists the last 50 investigations with their outcome and duration.
 category: "DevOps"
 license: "apache-2.0"
 tags: ["incident", "sre", "root-cause", "on-call", "github", "holmesgpt"]
@@ -28,19 +30,24 @@ pricing:
       note: "GitHub API calls on the organization's own token; not billed."
 
 runtime:
-  app_port: 5050
-  # The image's ENTRYPOINT is the CLI (holmes_cli.py); the agent is the HTTP server beside it.
-  entrypoint: ["python", "server.py"]
+  # The incident poller's own HTTP server: GET / (the last 50 investigations), /healthz, /livez.
+  app_port: 8080
+  # The poller (holmes/insygna/incident_poller.py, standard library only) starts HolmesGPT's HTTP server
+  # (python server.py, on 127.0.0.1:5050 only) as its child, polls GitHub for incident issues and asks the
+  # server to investigate each one. The image's own ENTRYPOINT is the CLI (holmes_cli.py).
+  entrypoint: ["python", "/app/holmes/insygna/incident_poller.py"]
   # HolmesGPT's own configuration (toolsets). Shipped in the image; a Program Manager may edit it at activation.
   config_file:
     path: holmes/insygna/config.yaml
     mount_path: /app/holmes/insygna/config.yaml
 
 health:
+  # Ready only while HolmesGPT's server answers its own /readyz; alive while the poller runs (it exits, and the
+  # container restarts, when the server does).
   readiness:
-    path: /readyz
-  liveness:
     path: /healthz
+  liveness:
+    path: /livez
   startup_timeout: 180s
 
 resources:
@@ -59,12 +66,19 @@ env:
     # Where HolmesGPT reads config.yaml from (holmes/insygna/config.yaml in this repository).
     HOLMES_CONFIGPATH_DIR: "/app/holmes/insygna"
     HOLMES_PORT: "5050"
+    # The incident poller: which repositories, which label, how often, and the port of its own page.
+    REPOS: "bodpad/acme-landing,bodpad/acme-orders-api"
+    INCIDENT_LABEL: "incident"
+    POLL_SECONDS: "60"
+    RUN_TIMEOUT_SECONDS: "900"
+    PORT: "8080"
     # LiteLLM model id: provider/model. anthropic/claude-sonnet-4-5 also works with the same key.
     MODEL: "anthropic/claude-haiku-4-5"
     # Use LiteLLM's bundled model price list instead of downloading it from raw.githubusercontent.com.
     LITELLM_LOCAL_MODEL_COST_MAP: "True"
     # Off by default upstream; stated so nothing reports to Sentry.
     ENABLE_TELEMETRY: "false"
+  # GITHUB_TOKEN must read the repositories and write issue comments (Issues: read and write).
   required_secrets:
     - ANTHROPIC_API_KEY
     - GITHUB_TOKEN
