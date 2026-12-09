@@ -244,7 +244,10 @@ def stop(signum, _frame):
 
 def main():
     global holmes_proc
-    env = dict(os.environ, HOLMES_HOST=HOLMES_HOST, HOLMES_PORT=str(HOLMES_PORT))
+    model = os.environ.get("MODEL") or os.environ.get("LLM_MODEL") or "claude-haiku-4-5"
+    if "/" not in model:
+        model = "anthropic/" + model
+    env = dict(os.environ, HOLMES_HOST=HOLMES_HOST, HOLMES_PORT=str(HOLMES_PORT), MODEL=model)
     holmes_proc = subprocess.Popen([sys.executable, "server.py"], cwd="/app", env=env)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

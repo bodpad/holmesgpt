@@ -72,13 +72,17 @@ env:
     POLL_SECONDS: "60"
     RUN_TIMEOUT_SECONDS: "900"
     PORT: "8080"
-    # LiteLLM model id: provider/model. anthropic/claude-sonnet-4-5 also works with the same key.
-    MODEL: "anthropic/claude-haiku-4-5"
+    # The model is chosen at activation (LLM_MODEL, below); the poller passes it to HolmesGPT as MODEL,
+    # adding LiteLLM's "anthropic/" prefix.
     # Use LiteLLM's bundled model price list instead of downloading it from raw.githubusercontent.com.
     LITELLM_LOCAL_MODEL_COST_MAP: "True"
     # Off by default upstream; stated so nothing reports to Sentry.
     ENABLE_TELEMETRY: "false"
   # GITHUB_TOKEN must read the repositories and write issue comments (Issues: read and write).
+  model_choice:
+    variable: LLM_MODEL
+    models:
+      ANTHROPIC_API_KEY: ["claude-haiku-4-5", "claude-sonnet-4-5"]
   required_secrets:
     - ANTHROPIC_API_KEY
     - GITHUB_TOKEN
